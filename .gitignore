@@ -1,0 +1,19 @@
+# Personal config, API keys, backups, and companion memory (NEVER commit these!)
+config.json
+memory.json
+*.bak
+*.corrupt
+*.tmp
+mochi_backup_*.json
+.env
+
+# Runtime logs and generated local launcher with absolute user paths
+app.log
+crash.log
+Start_Mochi.bat
+
+# Python caches
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/

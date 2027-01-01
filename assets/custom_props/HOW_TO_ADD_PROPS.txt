@@ -1,0 +1,16 @@
+Mochi Custom Stickers & Props Pack
+==================================
+
+Drop any transparent PNG file into this folder, e.g.:
+- coffee.png
+- pizza.png
+- crown.png
+- sunglasses.png
+
+How to use them in Mochi:
+1. Open Mochi Hub (double-click Mochi) and click any sticker button under "Custom Props", OR
+2. Say or type:
+   - "Hey Mochi, give Mochi coffee"
+   - "use prop star sticker"
+
+Tip: Square transparent PNGs (~128x128 to ~512x512) look best!
