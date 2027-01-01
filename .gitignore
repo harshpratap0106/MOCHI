@@ -12,8 +12,11 @@ app.log
 crash.log
 Start_Mochi.bat
 
-# Python caches
+# Python caches & PyInstaller build artifacts
 __pycache__/
 *.py[cod]
 *.pyo
 .pytest_cache/
+build/
+dist/
+*.spec

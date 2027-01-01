@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import random
 import re
+import sys
 import time
 import urllib.parse
 import webbrowser
@@ -495,7 +496,10 @@ class CompanionBrain:
 
         # Dynamic custom props from assets/custom_props/*.png
         custom_stems: dict[str, str] = {}
-        for cdir in (self.store.base_dir / "assets" / "custom_props", Path(__file__).resolve().parent / "assets" / "custom_props"):
+        for cdir in (
+            self.store.base_dir / "assets" / "custom_props",
+            Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / "assets" / "custom_props",
+        ):
             if cdir.exists():
                 for p in cdir.glob("*.png"):
                     custom_stems.setdefault(p.stem.lower(), p.stem)

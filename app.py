@@ -51,8 +51,24 @@ from sprite_builder import COLOR_THEMES
 from voice_engine import BirdSFX, SpeechListener, SpeechSpeaker, VOICE_PROFILES, list_usable_microphones
 
 
-BASE_DIR = Path(__file__).resolve().parent
-SPRITES_DIR = BASE_DIR / "assets" / "sprites"
+def _resolve_writable_base_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        try:
+            probe = exe_dir / ".mochi_write_test"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            return exe_dir
+        except Exception:
+            fallback = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "MochiCompanion"
+            fallback.mkdir(parents=True, exist_ok=True)
+            return fallback
+    return Path(__file__).resolve().parent
+
+
+RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+BASE_DIR = _resolve_writable_base_dir()
+SPRITES_DIR = RESOURCE_DIR / "assets" / "sprites"
 LOG_PATH = BASE_DIR / "app.log"
 CRASH_PATH = BASE_DIR / "crash.log"
 
@@ -225,16 +241,21 @@ def set_windows_startup(enable: bool) -> bool:
         return False
     if not lnk.parent.exists():
         lnk.parent.mkdir(parents=True, exist_ok=True)
-    pythonw = Path(sys.executable).with_name("pythonw.exe")
-    if not pythonw.exists():
-        pythonw = Path(sys.executable)
+    if getattr(sys, "frozen", False):
+        target_exe = Path(sys.executable).resolve()
+        arg_str = ""
+    else:
+        pythonw = Path(sys.executable).with_name("pythonw.exe")
+        if not pythonw.exists():
+            pythonw = Path(sys.executable)
+        target_exe = pythonw
+        arg_str = f'`"{BASE_DIR / "app.py"}`"'
     icon_path = SPRITES_DIR / "bird.ico"
-    app_path = BASE_DIR / "app.py"
     ps = (
         f'$ws = New-Object -ComObject WScript.Shell; '
         f'$sc = $ws.CreateShortcut("{lnk}"); '
-        f'$sc.TargetPath = "{pythonw}"; '
-        f'$sc.Arguments = "`"{app_path}`""; '
+        f'$sc.TargetPath = "{target_exe}"; '
+        f'$sc.Arguments = "{arg_str}"; '
         f'$sc.WorkingDirectory = "{BASE_DIR}"; '
         f'$sc.IconLocation = "{icon_path}"; '
         f'$sc.Description = "Mochi - Live Baby Bird Companion"; '
@@ -380,6 +401,14 @@ class BirdCompanionApp:
             WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             "STATIC", "", win32con.WS_POPUP, 0, 0, 180, 130, 0, 0, win32api.GetModuleHandle(None), None,
         )
+        self.fx_hwnd = win32gui.CreateWindowEx(
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+            "STATIC", "", win32con.WS_POPUP, 0, 0, 240, 220, 0, 0, win32api.GetModuleHandle(None), None,
+        )
+        self._particles: list[dict[str, Any]] = []
+        self._fx_after_id: Optional[str] = None
+        self._fx_origin = (0, 0)
+        self._fx_size = (240, 220)
         self.ball_active = False
         self.ball_x = 0.0
         self.ball_y = 0.0
@@ -588,7 +617,7 @@ class BirdCompanionApp:
         _, self.sprite_w, self.sprite_h = self.sprites["idle_0"]
 
         self.berry_frames.clear()
-        berry_path = BASE_DIR / "assets" / "berry.png"
+        berry_path = RESOURCE_DIR / "assets" / "berry.png"
         if berry_path.exists():
             b_im = Image.open(berry_path).convert("RGBA")
             for mul in (1.0, 0.72, 0.42):
@@ -597,7 +626,7 @@ class BirdCompanionApp:
                 fr = b_im.resize((tw, th), Image.Resampling.LANCZOS)
                 self.berry_frames.append(pil_to_premul_bgra(fr))
 
-        ball_path = BASE_DIR / "assets" / "props" / "football.png"
+        ball_path = RESOURCE_DIR / "assets" / "props" / "football.png"
         if ball_path.exists():
             f_im = Image.open(ball_path).convert("RGBA")
         else:
@@ -664,20 +693,25 @@ class BirdCompanionApp:
 
     def _load_custom_props(self) -> None:
         self.custom_props.clear()
-        p_dir = BASE_DIR / "assets" / "custom_props"
-        if not p_dir.exists():
-            return
+        dirs = [BASE_DIR / "assets" / "custom_props"]
+        if RESOURCE_DIR != BASE_DIR:
+            dirs.append(RESOURCE_DIR / "assets" / "custom_props")
         scale = max(0.55, min(1.6, float(self.brain.config.get("bird_scale", 1.0))))
         max_side = max(44, int(round(62 * scale)))
-        for png in sorted(p_dir.glob("*.png"))[:12]:
-            try:
-                im = Image.open(png).convert("RGBA")
-                ratio = min(max_side / max(1, im.width), max_side / max(1, im.height))
-                nw = max(18, int(round(im.width * ratio)))
-                nh = max(18, int(round(im.height * ratio)))
-                self.custom_props[png.stem] = pil_to_premul_bgra(im.resize((nw, nh), Image.Resampling.LANCZOS))
-            except Exception:
-                pass
+        for p_dir in dirs:
+            if not p_dir.exists():
+                continue
+            for png in sorted(p_dir.glob("*.png"))[:12]:
+                if png.stem in self.custom_props:
+                    continue
+                try:
+                    im = Image.open(png).convert("RGBA")
+                    ratio = min(max_side / max(1, im.width), max_side / max(1, im.height))
+                    nw = max(18, int(round(im.width * ratio)))
+                    nh = max(18, int(round(im.height * ratio)))
+                    self.custom_props[png.stem] = pil_to_premul_bgra(im.resize((nw, nh), Image.Resampling.LANCZOS))
+                except Exception:
+                    pass
 
     def _create_ball_window(self) -> int:
         hinst = win32api.GetModuleHandle(None)
@@ -830,6 +864,8 @@ class BirdCompanionApp:
         if self.ball_active:
             user32.SetWindowPos(self.goal_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
             user32.SetWindowPos(self.ball_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+        if getattr(self, "_particles", None):
+            user32.SetWindowPos(self.fx_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
         for win in (self.pill_win, self.command_win, self.ctx_win, self.card_win, self.pomo_win, self.rec_win, self.ball_hud):
             if win is not None:
                 try:
@@ -1225,6 +1261,7 @@ class BirdCompanionApp:
                 self.fsm.adjust_care(d_energy=+18, d_happiness=+12)
                 self.brain.save_memory()
                 BirdSFX.chirp_happy()
+                self.spawn_particles("crumbs", bx + bw * 0.5, by + bh * 0.5, count=14)
             idx = step + 1
             if self.berry_active and idx < len(self.berry_frames):
                 f_buf, fw, fh = self.berry_frames[idx]
@@ -1250,6 +1287,151 @@ class BirdCompanionApp:
         self.brain.save_memory()
         self._update_pomodoro_card()
 
+    def spawn_particles(
+        self,
+        kind: str = "sparkles",
+        cx: Optional[float] = None,
+        cy: Optional[float] = None,
+        count: int = 14,
+    ) -> None:
+        """Spawn a click-through Win32 particle burst (hearts, confetti, crumbs, sparkles) around Mochi."""
+        if getattr(self, "_quitting", False) or self.hidden_fullscreen:
+            return
+        fx_w, fx_h = self._fx_size
+        target_cx = float(cx if cx is not None else self.x + self.sprite_w * 0.5)
+        target_cy = float(cy if cy is not None else self.y + self.sprite_h * 0.42)
+        ox = int(round(target_cx - fx_w * 0.5))
+        oy = int(round(target_cy - fx_h * 0.5))
+        self._fx_origin = (ox, oy)
+        lx0, ly0 = fx_w * 0.5, fx_h * 0.5
+
+        palettes = {
+            "hearts": [(244, 63, 94), (251, 113, 133), (236, 72, 153), (249, 168, 212)],
+            "confetti": [(56, 189, 248), (250, 204, 21), (244, 114, 182), (52, 211, 153), (167, 139, 250)],
+            "crumbs": [(225, 29, 72), (190, 24, 93), (244, 63, 94), (101, 163, 13)],
+            "sparkles": [(250, 204, 21), (56, 189, 248), (254, 240, 138), (255, 255, 255)],
+        }
+        cols = palettes.get(kind, palettes["sparkles"])
+        for _ in range(min(28, max(4, count))):
+            if len(self._particles) >= 40:
+                self._particles.pop(0)
+            if kind == "hearts":
+                vx = random.uniform(-2.6, 2.6)
+                vy = random.uniform(-4.4, -1.8)
+                grav = -0.02
+                mlife = random.randint(22, 34)
+                sz = random.uniform(4.5, 7.0)
+            elif kind == "confetti":
+                ang = random.uniform(-math.pi * 0.92, -math.pi * 0.08)
+                spd = random.uniform(2.8, 7.5)
+                vx = math.cos(ang) * spd
+                vy = math.sin(ang) * spd
+                grav = 0.24
+                mlife = random.randint(26, 40)
+                sz = random.uniform(4.0, 7.0)
+            elif kind == "crumbs":
+                ang = random.uniform(0, math.tau)
+                spd = random.uniform(2.0, 5.5)
+                vx = math.cos(ang) * spd
+                vy = math.sin(ang) * spd - 2.0
+                grav = 0.30
+                mlife = random.randint(15, 24)
+                sz = random.uniform(3.0, 5.0)
+            else:
+                ang = random.uniform(0, math.tau)
+                spd = random.uniform(1.6, 4.6)
+                vx = math.cos(ang) * spd
+                vy = math.sin(ang) * spd - 1.2
+                grav = 0.05
+                mlife = random.randint(18, 28)
+                sz = random.uniform(4.0, 6.5)
+            self._particles.append({
+                "kind": kind,
+                "x": lx0 + random.uniform(-16, 16),
+                "y": ly0 + random.uniform(-12, 12),
+                "vx": vx,
+                "vy": vy,
+                "g": grav,
+                "sz": sz,
+                "col": random.choice(cols),
+                "life": mlife,
+                "max_life": mlife,
+                "phase": random.uniform(0, math.tau),
+            })
+
+        try:
+            win32gui.ShowWindow(self.fx_hwnd, win32con.SW_SHOWNOACTIVATE)
+        except Exception:
+            pass
+        if self._fx_after_id is None:
+            self._tick_particles()
+
+    def _tick_particles(self) -> None:
+        self._fx_after_id = None
+        if getattr(self, "_quitting", False) or self.hidden_fullscreen or not self._particles:
+            self._particles.clear()
+            try:
+                win32gui.ShowWindow(self.fx_hwnd, win32con.SW_HIDE)
+            except Exception:
+                pass
+            return
+
+        from PIL import ImageDraw
+
+        fx_w, fx_h = self._fx_size
+        im = Image.new("RGBA", (fx_w, fx_h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+
+        kept: list[dict[str, Any]] = []
+        for p in self._particles:
+            p["life"] -= 1
+            if p["life"] <= 0:
+                continue
+            p["vy"] += p["g"]
+            p["vx"] *= 0.97
+            p["x"] += p["vx"]
+            p["y"] += p["vy"]
+            if p["kind"] == "hearts":
+                p["x"] += math.sin(p["phase"] + (p["max_life"] - p["life"]) * 0.25) * 0.65
+            px, py = p["x"], p["y"]
+            if not (4 <= px <= fx_w - 4 and 4 <= py <= fx_h - 4):
+                continue
+            kept.append(p)
+            alpha = max(0, min(255, int(255 * (p["life"] / max(1, p["max_life"])))))
+            r, g, b = p["col"]
+            s = p["sz"]
+            fill = (r, g, b, alpha)
+            if p["kind"] == "hearts":
+                hr = max(2, int(round(s * 0.48)))
+                d.ellipse((px - s, py - hr, px, py + hr), fill=fill)
+                d.ellipse((px, py - hr, px + s, py + hr), fill=fill)
+                d.polygon([(px - s, py + 1), (px + s, py + 1), (px, py + s * 1.15)], fill=fill)
+            elif p["kind"] == "confetti":
+                tilt = math.sin(p["phase"] + p["life"] * 0.35) * s
+                d.polygon([
+                    (px - s * 0.7, py - s * 0.35),
+                    (px + tilt * 0.6, py - s * 0.55),
+                    (px + s * 0.7, py + s * 0.35),
+                    (px - tilt * 0.6, py + s * 0.55),
+                ], fill=fill)
+            elif p["kind"] == "sparkles":
+                d.polygon([(px, py - s * 1.25), (px + s * 0.4, py), (px, py + s * 1.25), (px - s * 0.4, py)], fill=fill)
+                d.polygon([(px - s * 1.25, py), (px, py - s * 0.4), (px + s * 1.25, py), (px, py + s * 0.4)], fill=fill)
+            else:
+                d.ellipse((px - s, py - s, px + s, py + s), fill=fill)
+
+        self._particles = kept
+        if self._particles:
+            buf, bw, bh = pil_to_premul_bgra(im)
+            ox, oy = self._fx_origin
+            self._blit_layered(self.fx_hwnd, buf, bw, bh, ox, oy)
+            self._fx_after_id = self.root.after(33, self._tick_particles)
+        else:
+            try:
+                win32gui.ShowWindow(self.fx_hwnd, win32con.SW_HIDE)
+            except Exception:
+                pass
+
     def show_custom_prop(self, name: str) -> None:
         """Display a user-supplied custom PNG sticker/prop next to Mochi for ~5.5 seconds."""
         self._load_custom_props()
@@ -1263,6 +1445,7 @@ class BirdCompanionApp:
         self.custom_prop_until = now + 5.5
         self.happy_until = max(self.happy_until, now + 5.0)
         BirdSFX.chirp_happy()
+        self.spawn_particles("sparkles", count=12)
         win32gui.ShowWindow(self.berry_hwnd, win32con.SW_SHOWNOACTIVATE)
         self._keep_topmost()
 
@@ -1332,6 +1515,7 @@ class BirdCompanionApp:
             self.brain.memory["football_best_streak"] = self.ball_streak
             self.brain.save_memory()
             self.laugh_until = now + 2.0
+            self.spawn_particles("confetti", count=16)
             note = "New Streak Record!"
         BirdSFX.chirp_happy()
         self._update_ball_hud(note)
@@ -1453,6 +1637,7 @@ class BirdCompanionApp:
             self.vy_vel = -10.5
             self.fling_active = True
             BirdSFX.chirp_happy()
+            self.spawn_particles("confetti", cx=gx + gw * 0.5, cy=gy + gh * 0.45, count=24)
             self._update_ball_hud("🎉 GOOOAAAL!!")
             self._show_pill(f"🎉 GOOOAL! Goals: {self.ball_goals} | Streak: {self.ball_streak}", auto_hide_ms=2600, dot_color="#10B981")
         elif (not self.ball_dragging) and (now - self.ball_last_mochi_kick > 0.42) and abs(bcx - mcx) < self.sprite_w * 0.64 and abs(bcy - mcy) < self.sprite_h * 0.72:
@@ -1610,6 +1795,7 @@ class BirdCompanionApp:
 
         BirdSFX.chirp_happy()
         self.smile_until = now + 2.5
+        self.spawn_particles("hearts", count=8)
         self._start_explicit_listen()
 
     def _start_explicit_listen(self) -> None:
@@ -1643,6 +1829,7 @@ class BirdCompanionApp:
             self.sad_until = now + 4.5
         elif mood == "heart":
             self.heart_until = now + 4.8
+            self.spawn_particles("hearts", count=14)
             self.fsm.adjust_care(d_happiness=+10)
         elif mood == "headphones":
             self.headphones_until = now + 7.5
@@ -1892,6 +2079,8 @@ class BirdCompanionApp:
             self.fsm.set_state(PetState.HIDDEN_FULLSCREEN)
             self.listener.stop()
             win32gui.ShowWindow(self.hwnd, win32con.SW_HIDE)
+            win32gui.ShowWindow(self.fx_hwnd, win32con.SW_HIDE)
+            self._particles.clear()
             self._hide_berry()
             self._hide_pill()
             for w in (self.card_win, self.pomo_win, self.ctx_win, self.command_win):
@@ -1911,7 +2100,7 @@ class BirdCompanionApp:
             return
         try:
             now = time.time()
-            own_hwnds = {self.hwnd, self.berry_hwnd, self.ball_hwnd, self.goal_hwnd}
+            own_hwnds = {self.hwnd, self.berry_hwnd, self.ball_hwnd, self.goal_hwnd, self.fx_hwnd}
             for win in (self.pill_win, self.command_win, self.ctx_win, self.settings_win, self.card_win, self.pomo_win, self.rec_win, self.ball_hud):
                 if win is not None and win.winfo_exists():
                     own_hwnds.add(user32.GetAncestor(win.winfo_id(), GA_ROOT) or win.winfo_id())
@@ -1934,6 +2123,7 @@ class BirdCompanionApp:
                 self.brain.save_memory()
                 self._update_pomodoro_card()
                 self.do_dance()
+                self.spawn_particles("confetti", count=22)
                 self._say(f"Awesome job {self.brain.user_name}! Study time is up! Take a break, stretch, and drink some water!", mood="laugh", chirp=True)
 
             # Natural pet care decay (Happiness cools down when idle/ignored, Energy balances)
@@ -2943,6 +3133,7 @@ class BirdCompanionApp:
         self.brain.save_config()
         self._reload_color_sprites()
         self.wave_until = time.time() + 2.5
+        self.spawn_particles("sparkles", count=14)
         self._say(f"Yay! Now I am {COLOR_THEMES[color]['label']}!", mood="wave", chirp=True)
 
     def _set_voice_style(self, style: str) -> None:
@@ -3205,6 +3396,13 @@ class BirdCompanionApp:
             pass
         self._hide_berry()
         self.stop_football_game()
+        self._particles.clear()
+        if self._fx_after_id is not None:
+            try:
+                self.root.after_cancel(self._fx_after_id)
+            except Exception:
+                pass
+            self._fx_after_id = None
         self._remove_tray_icon()
         for win in (self.pill_win, self.command_win, self.ctx_win, self.card_win, self.pomo_win, self.rec_win, self.ball_hud, self.settings_win):
             if win is not None:
@@ -3213,7 +3411,7 @@ class BirdCompanionApp:
                         win.destroy()
                 except Exception:
                     pass
-        for hw in (self.berry_hwnd, self.ball_hwnd, self.goal_hwnd, self.hwnd):
+        for hw in (self.berry_hwnd, self.ball_hwnd, self.goal_hwnd, self.fx_hwnd, self.hwnd):
             try:
                 if hw:
                     win32gui.DestroyWindow(hw)

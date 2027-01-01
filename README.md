@@ -4,7 +4,7 @@ An interactive, voice-first 2D Windows desktop companion built with a pure Win32
 
 ## Highlights (`v1.0`)
 - **Always-On-Top Transparent Bird**: Floats over any app across multi-monitor desktops, perches cleanly on active windows, walks along the taskbar, auto-hides during fullscreen apps/videos/games, and supports slingshot drag-and-fling physics with sound effects.
-- **37 Expressions, Props & 360° Spin (6 Color Themes)**: Idle, blinking, audio-reactive lip-sync, flying, waving, happy, laughing, angry, sad, study glasses, sleeping (`Zzz`), props (`heart`, `guitar`, `football`, `headphones`, `water`), and 8-frame 360° spin (`turn_0..7` + `back` with tail) in `blue`, `pink`, `green`, `white`, `yellow`, and `purple`.
+- **37 Expressions, Particle Bursts & 360° Spin (6 Color Themes)**: Idle, blinking, audio-reactive lip-sync, flying, waving, happy, laughing, angry, sad, study glasses, sleeping (`Zzz`), props (`heart`, `guitar`, `football`, `headphones`, `water`), **live Win32 particle bursts** (`hearts` on petting, `crumbs` on eating berries, `confetti` on football goals & Pomodoro finish, `sparkles` on stickers/color switch), and 8-frame 360° spin (`turn_0..7` + `back` with tail) in `blue`, `pink`, `green`, `white`, `yellow`, and `purple`.
 - **Desktop Football Goal Net Mini-Game**: Trigger `"play football"` (or click **⚽ Ball**) to spawn a real desktop Goal Net and a clickable, throwable football. Grab and throw the ball anywhere to make Mochi fly after it, pass back, shoot for **GOALS**, and track live **Streak / Best Score**.
 - **Cross-Screen Berry Fetch**: Say `"feed mochi"` / `"feed berry"` (or click **🍓 Feed Berry**) — berries appear in random spots across your screen so Mochi flies over and gobbles them cleanly.
 - **Custom Stickers / Props Pack (`assets/custom_props/`)**: Drop any transparent `.png` (e.g., `coffee.png`, `star_sticker.png`) into `assets/custom_props/` and activate it from **Mochi Hub** or by voice (`"give mochi star sticker"`).
@@ -23,6 +23,16 @@ An interactive, voice-first 2D Windows desktop companion built with a pure Win32
 - **Safe App & File Boundaries**: Application launching uses confidence-based scoring and asks for confirmation on partial/ambiguous matches; sensitive directories (`.ssh`, `.aws`, `.gnupg`, `.env`) are blocked; high-impact OS actions require explicit confirmation when enabled; `config.json`, `memory.json`, logs, and local launchers are excluded via `.gitignore`.
 
 ## Setup (Windows 10 / 11)
+
+### Option A: 1-Click Portable `.exe` (No Python Needed)
+1. Download **`Mochi-Windows-Portable.zip`** from the [GitHub Releases](../../releases) page, unzip it, and double-click **`Mochi.exe`**.
+2. Or build the portable `.exe` yourself locally:
+   ```powershell
+   .\build_exe.ps1
+   ```
+   This creates `dist\Mochi\Mochi.exe` and `dist\Mochi-Windows-Portable.zip` (also built automatically by GitHub Actions on every `v*` tag push).
+
+### Option B: Run from Python Source
 1. Install Python 3.10+ and dependencies:
    ```powershell
    pip install -r requirements.txt
